@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Release version (e.g. qemu-v0.1)"
+        description: "Release tag (example: qemu-v0.1)"
         required: true
         type: string
 
@@ -12,64 +12,71 @@ permissions:
   contents: write
 
 jobs:
-  build-release:
+  build-qemu:
     runs-on: ubuntu-latest
 
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+    # Run everything inside container (root, no sudo drama)
+    container:
+      image: ubuntu:22.04
+      options: --privileged
 
-      - name: Install build dependencies
+    steps:
+      # 1️⃣ Install dependencies
+      - name: Install dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install -y \
+          apt-get update
+          apt-get install -y \
+            git \
             wget \
+            curl \
+            ca-certificates \
             xz-utils \
             binutils \
             tar \
-            gzip
+            gzip \
+            qemu-utils
 
-      - name: Prepare script
-        run: chmod +x scripts/qemu-artifact.sh
+      # 2️⃣ Checkout repo
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
-      - name: Run artifact build
+      # 3️⃣ Run artifact script
+      - name: Build QEMU artifacts
         run: |
-          mkdir -p build
-          cd build
-          ../scripts/qemu-artifact.sh
+          chmod +x scripts/qemu-artifact.sh
+          ./scripts/qemu-artifact.sh
 
-      - name: Generate checksum
+      # 4️⃣ Create git tag
+      - name: Create git tag
         run: |
-          cd build
-          sha256sum qemu-artifacts.tar.gz > SHA256SUMS.txt
-
-      - name: Create tag
-        run: |
+          git config --global user.name "github-actions"
+          git config --global user.email "actions@github.com"
           git tag ${{ inputs.version }}
           git push origin ${{ inputs.version }}
 
-      - name: Publish GitHub Release
+      # 5️⃣ Publish GitHub Release
+      - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ inputs.version }}
           name: "QEMU Binary ${{ inputs.version }}"
           body: |
-            ## QEMU Prebuilt Binary
+            ## QEMU Prebuilt Binary (Android / Termux)
 
-            - Platform: Android / ARM64 (Termux-compatible)
-            - Includes:
-              - qemu-system-x86_64
-              - BIOS / EDK2
-              - Alpine Linux image (Docker-ready)
+            Built automatically via GitHub Actions.
 
-            ### Usage
+            **Includes**
+            - qemu-system-x86_64 (ARM64 / headless)
+            - BIOS + EDK2 firmware
+            - Alpine Linux image (Docker-ready)
+
+            **Download**
             ```bash
             wget https://github.com/${{ github.repository }}/releases/download/${{ inputs.version }}/qemu-artifacts.tar.gz
             tar -xzf qemu-artifacts.tar.gz
             ```
-
           files: |
-            build/qemu-artifacts.tar.gz
-            build/SHA256SUMS.txt
+            qemu-artifacts.tar.gz
+            qemu-artifacts/SHA256SUMS.txt
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
