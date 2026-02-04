@@ -1,0 +1,75 @@
+name: Build & Release QEMU Artifacts
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version (e.g. qemu-v0.1)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-release:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            wget \
+            xz-utils \
+            binutils \
+            tar \
+            gzip
+
+      - name: Prepare script
+        run: chmod +x scripts/qemu-artifact.sh
+
+      - name: Run artifact build
+        run: |
+          mkdir -p build
+          cd build
+          ../scripts/qemu-artifact.sh
+
+      - name: Generate checksum
+        run: |
+          cd build
+          sha256sum qemu-artifacts.tar.gz > SHA256SUMS.txt
+
+      - name: Create tag
+        run: |
+          git tag ${{ inputs.version }}
+          git push origin ${{ inputs.version }}
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.version }}
+          name: "QEMU Binary ${{ inputs.version }}"
+          body: |
+            ## QEMU Prebuilt Binary
+
+            - Platform: Android / ARM64 (Termux-compatible)
+            - Includes:
+              - qemu-system-x86_64
+              - BIOS / EDK2
+              - Alpine Linux image (Docker-ready)
+
+            ### Usage
+            ```bash
+            wget https://github.com/${{ github.repository }}/releases/download/${{ inputs.version }}/qemu-artifacts.tar.gz
+            tar -xzf qemu-artifacts.tar.gz
+            ```
+
+          files: |
+            build/qemu-artifacts.tar.gz
+            build/SHA256SUMS.txt
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
